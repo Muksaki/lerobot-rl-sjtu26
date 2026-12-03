@@ -1,0 +1,28 @@
+seed: 0
+device: cpu
+
+env:
+  id: LeIsaac-SO101-PickPlaceMulti-Cube-v0
+  camera: front
+  # Shared by smoke test, RL, and evaluation. Replace front with the real calibration.
+  calibration_file: ../calibration/camera.json
+  use_wrist_camera: false
+  image_height: 64
+  image_width: 64
+  max_episode_steps: 900
+  control_hz: 30
+  include_ee_in_proprio: false
+  n_envs: 1
+  sim_device: cuda:0
+  dr_level: basic
+  layout_limit: 50
+  layout_sampling: random
+  layout_id: null
+  randomize_camera_mount: false
+  randomize_camera: true
+  randomize_light: false
+  randomize_color: false
+
+logging:
+  dir: outputs/smoke
+  save_config_copy: true

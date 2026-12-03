@@ -1,0 +1,42 @@
+seed: 0
+device: cpu
+
+env:
+  id: LeIsaac-SO101-PickPlaceMulti-Cube-v0
+  camera: front
+  image_height: 64
+  image_width: 64
+  max_episode_steps: 900
+  control_hz: 30
+  include_ee_in_proprio: false
+
+data:
+  path: ../datasets/ppm_cube
+  # Data exported by leisaac scripts/convert/isaaclab2lerobot.py uses LeRobot motor units.
+  action_units: motor
+  max_episodes: null
+  max_frames: null
+  val_ratio: 0.25
+  batch_size: 16
+  num_workers: 0
+
+model:
+  name: small_cnn
+  hidden_dim: 64
+  image_channels: 3
+
+train:
+  epochs: 3
+  learning_rate: 0.001
+  weight_decay: 0.0
+  loss: mse
+  max_batches_per_epoch: 8
+  log_every: 1
+
+checkpoint:
+  path: outputs/bc/checkpoint.pt
+  save_optimizer: false
+
+logging:
+  dir: outputs/bc
+  save_config_copy: true

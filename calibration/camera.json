@@ -1,0 +1,15 @@
+{
+  "front": {
+    "frame": "robot_base",
+    "convention": "opengl",
+    "position_m": [-0.22, -0.55, 0.28],
+    "quaternion_wxyz": [0.839782, 0.473851, -0.130233, -0.230806],
+    "width": 640,
+    "height": 640,
+    "fx": 335.8693,
+    "fy": 335.8693,
+    "cx": 320.0,
+    "cy": 320.0
+  },
+  "wrist": null
+}

@@ -1,0 +1,39 @@
+seed: 0
+device: cpu
+
+env:
+  id: LeIsaac-SO101-PickPlaceMulti-Cube-v0
+  camera: front
+  calibration_file: ../calibration/camera.json
+  use_wrist_camera: false
+  image_height: 64
+  image_width: 64
+  max_episode_steps: 900
+  control_hz: 30
+  include_ee_in_proprio: false
+  n_envs: 1
+  sim_device: cuda:0
+  # Evaluation disables domain randomization and pins held-out layouts 50-59.
+  dr_level: none
+  layout_limit: null
+  layout_sampling: sequential
+  layout_id: null
+  randomize_camera_mount: false
+  randomize_camera: false
+  randomize_light: false
+  randomize_color: false
+
+eval:
+  num_episodes: 10
+  layout_ids: [50, 51, 52, 53, 54, 55, 56, 57, 58, 59]
+  deterministic: true
+
+checkpoint:
+  path: outputs/bc/checkpoint.pt
+
+logging:
+  dir: outputs/eval
+  save_config_copy: true
+  write_json: true
+  write_csv: true
+  save_trajectories: false
