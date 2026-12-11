@@ -1,8 +1,11 @@
 """Load ``lerobot-rl-stu/calibration/camera.json`` and apply it to an Isaac camera.
 
-The file is shared by RL rollouts and evaluation. ``front`` is the external camera
-parented to the robot base. ``wrist`` is optional and, when present, is parented to
-the gripper. Both poses are the camera frame expressed in that parent frame.
+The file is shared by RL rollouts and evaluation. ``null`` for ``front`` or ``wrist``
+keeps the task camera, which is already the course rig's calibration: the front
+camera renders the real 1280x720 fisheye model, the wrist camera the 640x480
+rectified view. An object replaces that camera with a pinhole camera. ``front`` is
+parented to the robot base and ``wrist`` to the gripper; both poses are the camera
+frame expressed in that parent frame.
 
 Isaac's pinhole camera always puts the principal point at the image center and
 averages ``fx`` and ``fy``. This module keeps the average focal length and, when
@@ -55,7 +58,7 @@ class CameraCalibration:
 @dataclass(frozen=True)
 class CalibrationFile:
     path: Path
-    front: CameraCalibration
+    front: CameraCalibration | None
     wrist: CameraCalibration | None
 
 
@@ -77,17 +80,20 @@ def load_calibration(path: str | Path) -> CalibrationFile:
     file_path = resolve_calibration_path(path)
     data = json.loads(file_path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or "front" not in data:
-        raise ValueError(f"{file_path} must be an object with a 'front' camera")
+        raise ValueError(f"{file_path} must be an object with a 'front' entry (null keeps the task camera)")
+    front = data["front"]
     wrist = data.get("wrist")
     return CalibrationFile(
         path=file_path,
-        front=_parse_camera("front", data["front"], file_path),
+        front=None if front is None else _parse_camera("front", front, file_path),
         wrist=None if wrist is None else _parse_camera("wrist", wrist, file_path),
     )
 
 
 def apply_camera_calibration(camera_cfg: Any, calib: CameraCalibration) -> None:
-    """Write pose, resolution, and pinhole intrinsics onto a ``TiledCameraCfg``."""
+    """Replace a ``TiledCameraCfg`` lens with a pinhole and write pose and resolution."""
+    import isaaclab.sim as sim_utils
+
     focal_px = 0.5 * (calib.fx + calib.fy)
     # 20 mm is only a scale shared by focal length and aperture; pixels are focal_px.
     pixel_mm = 20.0 / focal_px
@@ -96,11 +102,13 @@ def apply_camera_calibration(camera_cfg: Any, calib: CameraCalibration) -> None:
     camera_cfg.offset.convention = calib.isaac_convention
     camera_cfg.width = calib.render_width
     camera_cfg.height = calib.render_height
-    camera_cfg.spawn.focal_length = 20.0
-    camera_cfg.spawn.horizontal_aperture = pixel_mm * calib.render_width
-    camera_cfg.spawn.vertical_aperture = pixel_mm * calib.render_height
-    camera_cfg.spawn.horizontal_aperture_offset = 0.0
-    camera_cfg.spawn.vertical_aperture_offset = 0.0
+    # The task front camera is a FisheyeCameraCfg; editing its fields would keep the fisheye projection.
+    camera_cfg.spawn = sim_utils.PinholeCameraCfg(
+        focal_length=20.0,
+        horizontal_aperture=pixel_mm * calib.render_width,
+        vertical_aperture=pixel_mm * calib.render_height,
+        clipping_range=camera_cfg.spawn.clipping_range,
+    )
 
 
 def _parse_camera(name: str, data: Any, path: Path) -> CameraCalibration:

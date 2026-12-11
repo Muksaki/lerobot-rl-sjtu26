@@ -234,6 +234,9 @@ class PickPlaceCubeEnvAdapter:
             # RL rollouts and evaluation do not export HDF5 demos; clearing the inherited
             # recorder avoids buffering 640x640 RGB frames and full scene states in memory.
             env_cfg.recorders = {}
+            # Render after the reset events so the zone bars are already on the square.
+            # The baked image may predate the same flag on the task config.
+            env_cfg.rerender_on_reset = True
             env_cfg.scene.num_envs = self.n_envs
             env_cfg.sim.device = self.device if str(self.device).startswith("cuda") else "cuda:0"
             # so101leader uses absolute joint-position targets matching LeRobot motor units.
@@ -254,10 +257,11 @@ class PickPlaceCubeEnvAdapter:
             ) from exc
 
     def _apply_calibration(self, env_cfg: Any) -> None:
-        """Mount the calibrated front camera and, when requested, the wrist camera."""
+        """Override task cameras that ``camera.json`` replaces; drop the wrist unless requested."""
         if getattr(env_cfg.scene, "front", None) is None:
-            raise RuntimeError("PickPlaceMulti-Cube scene has no front camera to calibrate")
-        apply_camera_calibration(env_cfg.scene.front, self.calibration.front)
+            raise RuntimeError("PickPlaceMulti-Cube scene has no front camera")
+        if self.calibration.front is not None:
+            apply_camera_calibration(env_cfg.scene.front, self.calibration.front)
         if self.use_wrist_camera:
             if getattr(env_cfg.scene, "wrist", None) is None:
                 raise RuntimeError("PickPlaceMulti-Cube scene has no wrist camera")
@@ -303,9 +307,36 @@ class PickPlaceCubeEnvAdapter:
         except TypeError:
             result = self._raw.reset()
         obs_raw, _info_raw = self._split_reset(result)
+        obs_raw = self._drop_spawn_frame(obs_raw)
         obs = self._convert_obs(obs_raw)
         info = self._public_info(success=False, reason="", reward=0.0)
         return obs, info
+
+    def _drop_spawn_frame(self, obs_raw: Any) -> Any:
+        """Advance one control step and return that frame, without counting it.
+
+        The reset observation is still the spawn render: the zone bars are a cross
+        and the carpet has not been drawn. Holding the current joint target for one
+        step renders the square and the carpet. The episode clock is rewound so
+        this frame is not a student step.
+        """
+        policy = self._policy_dict(obs_raw)
+        joint = policy.get("joint_pos")
+        if joint is None:
+            return obs_raw
+        import torch
+
+        hold = torch.as_tensor(joint, device=self._unwrapped.device, dtype=torch.float32)
+        if hold.ndim == 1:
+            hold = hold.unsqueeze(0)
+        stepped = self._raw.step(hold)
+        obs_raw, _reward, _terminated, _truncated, _info = self._split_step(stepped)
+        raw = self._unwrapped
+        if hasattr(raw, "episode_length_buf"):
+            raw.episode_length_buf.zero_()
+        if hasattr(raw, "common_step_counter"):
+            raw.common_step_counter = max(0, int(raw.common_step_counter) - 1)
+        return obs_raw
 
     def step(self, action: np.ndarray) -> tuple[Observation, float, bool, bool, dict[str, Any]]:
         action = clip_action(np.asarray(action, dtype=np.float32), self.action_spec)

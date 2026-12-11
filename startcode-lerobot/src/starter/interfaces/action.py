@@ -1,11 +1,17 @@
 """Canonical action schema for the SO-101 follower (joint position targets).
 
-Policy and dataset actions use LeRobot SO-101 motor normalization
-(``use_degrees=False`` body joints, gripper ``RANGE_0_100``), matching
-``SO101_FOLLOWER_MOTOR_LIMITS`` in LeIsaac. The cube task uses the same 6-D arm.
-Isaac ``set_joint_position_target`` wants radians; convert with
-``motor_to_radians`` at the env boundary using the per-joint USD degree
-limits. Do not treat these motor values as degrees or as a uniform ±π/2 box.
+Policy and dataset actions are the real follower's LeRobot readings
+(``use_degrees=False`` body joints ``[-100, 100]``, gripper percent). Isaac
+``set_joint_position_target`` wants URDF radians; convert with
+``motor_to_radians`` at the env boundary. The map is the one
+``replay_states.py`` uses for the dataset (``leisaac.utils.so101_real``):
+
+    arm:     lerobot_deg = value / 100 * half_span_deg,  urdf_deg = lerobot_deg + bias_deg
+             half_span_deg = (range_max - range_min) / 2 * 360 / 4095
+    gripper: sim [-10°, 100°] <-> real [21.402%, 97.470%], linear
+
+Bias and servo ranges belong to the course follower's LeRobot calibration.
+Do not treat motor values as degrees or as a uniform ±π/2 box.
 """
 
 from __future__ import annotations
@@ -24,14 +30,29 @@ JOINT_NAMES: tuple[str, ...] = (
     "gripper.pos",
 )
 
-# LeRobot motor units. Arm: full calibrated travel mapped to [-100, 100].
-# Gripper: 0 at the low USD stop, 100 at the high USD stop.
+# LeRobot motor units. Arm: calibrated servo travel mapped to [-100, 100].
+# Gripper: percent of the calibrated gripper travel.
 DEFAULT_LOW = np.array([-100.0, -100.0, -100.0, -100.0, -100.0, 0.0], dtype=np.float32)
 DEFAULT_HIGH = np.array([100.0, 100.0, 100.0, 100.0, 100.0, 100.0], dtype=np.float32)
 
-# SO101_FOLLOWER_USD_JOINT_LIMITS from LeIsaac, degrees. Order matches JOINT_NAMES.
-USD_LOW_DEG = np.array([-110.0, -100.0, -100.0, -95.0, -160.0, -10.0], dtype=np.float32)
-USD_HIGH_DEG = np.array([110.0, 100.0, 90.0, 95.0, 160.0, 100.0], dtype=np.float32)
+# Same numbers as leisaac.utils.so101_real (source: correction_camera_raised.json).
+# URDF_deg = LeRobot_deg + bias. Order matches the first five JOINT_NAMES.
+ARM_BIAS_DEG = np.array(
+    [-5.405120089836143, -4.211568620219837, -6.91, -1.184517716907948, -90.0], dtype=np.float64
+)
+# (range_max - range_min) / 2 in ticks, 4095 ticks per turn.
+ARM_HALF_SPAN_DEG = np.array(
+    [(3250 - 692), (3495 - 1106), (3038 - 824), (3235 - 938), (4095 - 0)], dtype=np.float64
+) / 2.0 * 360.0 / 4095.0
+GRIPPER_REAL_CLOSED_PERCENT = 21.402
+GRIPPER_REAL_OPEN_PERCENT = 97.470
+GRIPPER_SIM_CLOSED_DEG = -10.0
+GRIPPER_SIM_OPEN_DEG = 100.0
+_GRIPPER_DEG_PER_PERCENT = (GRIPPER_SIM_OPEN_DEG - GRIPPER_SIM_CLOSED_DEG) / (
+    GRIPPER_REAL_OPEN_PERCENT - GRIPPER_REAL_CLOSED_PERCENT
+)
+# Motor-unit change per URDF degree, per joint.
+_MOTOR_PER_DEG = np.append(100.0 / ARM_HALF_SPAN_DEG, 1.0 / _GRIPPER_DEG_PER_PERCENT)
 
 DEFAULT_UNITS: tuple[str, ...] = (
     "motor_-100_100",
@@ -58,9 +79,9 @@ class ActionSpec:
     normalize_mean: np.ndarray | None = None
     normalize_std: np.ndarray | None = None
     notes: str = (
-        "6-D joint position targets in LeRobot motor units: arm [-100, 100], "
-        "gripper [0, 100]. Isaac receives per-joint radians via motor_to_radians "
-        "(USD degree limits, not a uniform ±π/2 clip)."
+        "6-D joint position targets in real LeRobot readings: arm [-100, 100], "
+        "gripper percent [0, 100]. Isaac receives URDF radians via motor_to_radians "
+        "(zero offsets and servo calibration ranges of the course follower)."
     )
 
     def to_dict(self) -> dict:
@@ -144,20 +165,24 @@ def _as_joint_batch(action: np.ndarray) -> tuple[np.ndarray, bool]:
 
 
 def motor_to_degrees(action: np.ndarray) -> np.ndarray:
-    """Map LeRobot motor units onto SO-101 USD joint limits, in degrees."""
+    """Map real LeRobot readings to SO-101 URDF joint angles, in degrees."""
     arr, squeezed = _as_joint_batch(action)
-    motor_span = np.maximum(DEFAULT_HIGH - DEFAULT_LOW, 1e-6)
-    joint_span = USD_HIGH_DEG - USD_LOW_DEG
-    degrees = (arr - DEFAULT_LOW) / motor_span * joint_span + USD_LOW_DEG
+    arr = arr.astype(np.float64)
+    degrees = np.empty_like(arr)
+    degrees[:, :5] = arr[:, :5] / 100.0 * ARM_HALF_SPAN_DEG + ARM_BIAS_DEG
+    degrees[:, 5] = GRIPPER_SIM_CLOSED_DEG + (arr[:, 5] - GRIPPER_REAL_CLOSED_PERCENT) * _GRIPPER_DEG_PER_PERCENT
+    degrees = degrees.astype(np.float32)
     return degrees[0] if squeezed else degrees
 
 
 def degrees_to_motor(degrees: np.ndarray) -> np.ndarray:
-    """Inverse of ``motor_to_degrees``."""
+    """Inverse of ``motor_to_degrees``. No clipping; callers clip to the action range."""
     arr, squeezed = _as_joint_batch(degrees)
-    motor_span = DEFAULT_HIGH - DEFAULT_LOW
-    joint_span = np.maximum(USD_HIGH_DEG - USD_LOW_DEG, 1e-6)
-    motor = (arr - USD_LOW_DEG) / joint_span * motor_span + DEFAULT_LOW
+    arr = arr.astype(np.float64)
+    motor = np.empty_like(arr)
+    motor[:, :5] = (arr[:, :5] - ARM_BIAS_DEG) / ARM_HALF_SPAN_DEG * 100.0
+    motor[:, 5] = GRIPPER_REAL_CLOSED_PERCENT + (arr[:, 5] - GRIPPER_SIM_CLOSED_DEG) / _GRIPPER_DEG_PER_PERCENT
+    motor = motor.astype(np.float32)
     return motor[0] if squeezed else motor
 
 
@@ -175,10 +200,7 @@ def radians_to_motor(radians: np.ndarray) -> np.ndarray:
 def radians_velocity_to_motor(velocity: np.ndarray) -> np.ndarray:
     """Scale rad/s joint velocity into motor-units/s with the same linear map."""
     arr, squeezed = _as_joint_batch(velocity)
-    motor_span = DEFAULT_HIGH - DEFAULT_LOW
-    joint_span = np.maximum(USD_HIGH_DEG - USD_LOW_DEG, 1e-6)
-    scale = motor_span / joint_span * (180.0 / np.pi)
-    out = (arr * scale).astype(np.float32)
+    out = (arr * _MOTOR_PER_DEG * (180.0 / np.pi)).astype(np.float32)
     return out[0] if squeezed else out
 
 

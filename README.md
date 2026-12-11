@@ -1,3 +1,5 @@
+> **本文档已过期，仅作历史留存，不要按这里的流程训练或部署。** 面向真机部署的仿真训练与上机说明以 [README_SIM2REAL.md](README_SIM2REAL.md) 为准。
+
 # 期末大作业：仿真训练与真机部署
 
 ## 1. 项目目标
@@ -20,11 +22,11 @@ RL 有助于提升策略在外推布局上的泛化能力，但在真机上直�
 任务 ID：`LeIsaac-SO101-PickPlaceMulti-Cube-v0`，核心代码位于 `leisaac/source/leisaac/leisaac/tasks/pick_place_multi_cube/` 与共享模块 `pick_place_multi/`。
 
 - **场景**（`pick_place_multi/pick_place_multi_env_cfg.py:103-193`）：白色桌面（`0.80 × 0.60 × 0.04 m`，顶面在世界系 `z = 0`），SO101 底座固定在 `(0, 0, 0.01)`。
-- **四个标准物体**（`pick_place_multi/object_set.py:194-246`，对应资产 `assets/objects/duplo/{yellow_cube,blue_step,green_bridge,black_diag}.usda`）：
-  - slot 0 `yellow_cube`（目标）：两块 2×2 大颗粒积木竖叠，截面 `31.7 × 31.7 mm`、主体高 `38.4 mm`（含顶部凸点总高 `42.9 mm`），黄色；
-  - slot 1 `blue_step`（干扰物）：2 块错位台阶（`47.7 × 31.7 × 42.9 mm`），青蓝；
-  - slot 2 `green_bridge`（干扰物）：3 块搭桥（`63.7 × 31.7 × 42.9 mm`），绿色；
-  - slot 3 `black_diag`（干扰物）：2 块对角错位（`47.7 × 47.7 × 42.9 mm`），黑色/深灰。
+- **四个标准物体**（`pick_place_multi/object_set.py:194-246`，对应资产 `assets/objects/duplo/{yellow_cube,blue_step,green_bridge,black_diag}.usda`；颜色已按真机实物更新，沿用原资产名以保持已采数据与布局兼容）：
+  - slot 0 `yellow_cube`（目标）：两块 2×2 大颗粒积木竖叠，截面 `31.7 × 31.7 mm`、主体高 `38.4 mm`（含顶部凸点总高 `42.9 mm`），珊瑚橙色；
+  - slot 1 `blue_step`（干扰物）：2 块错位台阶（`47.7 × 31.7 × 42.9 mm`），薄荷绿 / 浅青色；
+  - slot 2 `green_bridge`（干扰物）：3 块搭桥（`63.7 × 31.7 × 42.9 mm`），暖黄色；
+  - slot 3 `black_diag`（干扰物）：2 块对角错位（`47.7 × 47.7 × 42.9 mm`），炭黑色。
 
   ![四个标准物体模型渲染图](artifacts/duplo_objects_4.png)
 - **放置区**（`object_set.py:65-71`、`cube_task.py:26-35`）：`10 × 10 cm` 的红色线框，有 3 个候选槽位（`ZONE_SLOTS`：slot 0 `(-0.0581, -0.1597)`、slot 1 `(0.0, -0.1700)`、slot 2 `(+0.0581, -0.1597)`），每个 episode 按布局指定。下图为三种槽位各选一个训练布局的正俯视示例（为避免遮挡工作区，机械臂收折于底座后方）：
@@ -111,7 +113,7 @@ bash scripts/pick_place_multi/teleop_sparse_leader.sh
 - **默认关闭全部 DR**（`disable_all_dr`，行 62–94）：强制设 `dr_level="none"`，关闭 `randomize_camera_mount` / `randomize_camera` / `randomize_light` / `randomize_color`，清除 `events` 上已挂载的 `domain_randomize_*` 项及观测噪声，确保重渲染画面干净、稳定（如需带 DR 渲染可加 `--enable_dr`）。
 - **运动学逐帧还原**（`mode="state"`，行 563–615）：开局 `env.reset_to(initial_state)`，随后每帧执行 `env.scene.reset_to(as_batched_state(state_t), env_ids, is_relative=True)` → `env.sim.forward()` → `env.sim.render()` → `env.scene.update(...)`。因为直接写回记录状态，没有物理积分漂移；也支持 `--mode action` 走开环物理重放做对照。
 - **重点可配置参数**（`build_arg_parser`，行 263–337）：
-  - 数据集：`--dataset_file`（HDF5 路径）、`--select_episodes`（要渲染的 demo 下标，如 `0`）、`--video_file`（输出前置相机 H.264 mp4，30 fps，自动关闭实时节拍等待）、`--output_hdf5`（输出重渲染后的 HDF5：原样复制 `initial_state`、`states`、`actions`、`attrs` 与其余 `obs` 字段，只替换 `obs/front` 和 `obs/wrist`；第 `t` 帧图像是第 `t` 个动作执行前的场景，与 `obs/joint_pos`、`actions` 逐帧对齐；仅支持 `--mode state`，不能覆盖输入文件）、`--skip_failed`（跳过 `success=False` 的 demo）；
+  - 数据集：`--dataset_file`（HDF5 路径）、`--select_episodes`（要渲染的 demo 下标，如 `0`）、`--video_file`（输出前置相机 H.264 mp4，30 fps，自动关闭实时节拍等待）、`--output_hdf5`（输出重渲染后的 HDF5：原样复制 `initial_state`、`states`、`attrs` 与其余 `obs` 字段，替换 `obs/front` 和 `obs/wrist`；第 `t` 帧图像是第 `t` 个动作执行前的场景，与 `obs/joint_pos`、`actions` 逐帧对齐；仅支持 `--mode state`，不能覆盖输入文件）、`--keep_sim_joints`（默认会把 `actions`、`obs/joint_pos` 等关节量换成真机 LeRobot 读数：手臂扣除零位偏差后归一化到 `[-100, 100]`，夹爪把仿真 `[-10°, 100°]` 线性对应到真机 `[21.402%, 97.470%]`，并在 demo 上标记 `joint_units="lerobot_real"`，`isaaclab2lerobot.py` 不再重复归一化；渲染仍用原始仿真关节角；加此参数则保留原始仿真弧度）、`--skip_failed`（跳过 `success=False` 的 demo）；
   - 相机：`--calibration PATH`，读取与 RL / 仿真评测相同的 `lerobot-rl-stu/calibration/camera.json`（位姿相对机器人底座，内参 `fx, fy, cx, cy` 与分辨率）。不写时 `find_calibration_file`（行 361–387）依次查找环境变量 `CALIBRATION_FILE`、`/lerobot-rl-stu/calibration/camera.json` 以及当前目录/脚本父目录下的相对路径（宿主机包装脚本 `replay_states.sh` 会另外读取 `CALIBRATION` / `LEROBOT_RL` 环境变量并转为 `--calibration` 传入）。视频帧与 HDF5 中的 `obs/front` 都是主点裁剪后的标定图像；JSON 里写了 `wrist` 时 `obs/wrist` 也按标定位姿渲染，否则用任务默认腕部相机。
 
 **示例 1：容器内离屏重渲染指定视角视频（无需连接 WebRTC）**
@@ -181,7 +183,7 @@ DATASET=./datasets/ppm_cube_leader.hdf5 SELECT_EPISODES="0" \
 
 1. **机械臂标定（LeRobot 官方标定程序标一次即可）**
    - 直接按 LeRobot 官方流程运行一次机械臂标定，真机驱动就会把 6 个舵机的物理零位与行程归一化到标准范围（5 个臂关节 `[-100, 100]`，夹爪 `[0, 100]`）。
-   - `leisaac` 侧的 `convert_leisaac_action_to_lerobot` / `convert_lerobot_action_to_leisaac`（`utils/robot_utils.py:24-64`）以及 `scripts/convert/isaaclab2lerobot.py` 已内置该标准范围 `SO101_FOLLOWER_MOTOR_LIMITS` 与仿真 USD 限位 `SO101_FOLLOWER_USD_JOINT_LIMLITS`（`assets/robots/lerobot.py:58-75`）之间的线性映射。
+   - 不要直接调用 `leisaac.utils.robot_utils` 里的 `convert_leisaac_action_to_lerobot` / `convert_lerobot_action_to_leisaac`。它们只做 USD 限位到 LeRobot 标准范围的线性映射，没有零点偏差和真实舵机量程。仿真与真机读数的换算用 `leisaac.utils.so101_real.sim_to_real` / `real_to_sim`，说明见 `README_SIM2REAL.md`。
    - 因此**不需要**去手改 `lerobot.py` 里的 `init_state.joint_pos` 或关节限位（手改反而会破坏与标准模型的对应关系）。标定完成后，用同一组关节角目视核对一次仿真与真机姿态是否一致（排除舵机装反或零位偏半圈）即可。
 2. **相机标定（服务于 §4 重渲染）**
    - 用图纸上的 ArUco 标定前置相机相对机器人底座的外参，并读取真实内参（`fx, fy, cx, cy`）与分辨率，写入 `lerobot-rl-stu/calibration/camera.json` 供 §4 重渲染、RL 与仿真评测共用；若同时使用腕部相机，另行标定其相对夹爪的手眼关系并写入同一文件的 `wrist` 字段（对应 `scene.wrist.offset`，`pick_place_multi_env_cfg.py:175-181`）。
@@ -267,6 +269,7 @@ starter 不直接把 Isaac 的观测字典交给策略，而是由适配器 `Pic
 **观测、动作与反馈**：
 
 - `env.reset(seed=None, *, layout_id=None)` 返回 `(Observation, info)`；`env.step(action)` 返回 `(Observation, reward, terminated, truncated, info)`。
+- **修复：丢弃每个 episode 初始化前的第一帧。** Isaac 在 `reset` 刚返回时，相机里仍是场景初始化完成之前的那一帧：四根红边叠在放置区中心，看起来像十字架，桌面外的地毯也还没画上。适配器 `_drop_spawn_frame`（`src/starter/envs/pick_place_cube.py:315-339`）用当前关节目标再走一步控制，丢掉这一帧，`reset` 交给策略的是红框和地毯都已就位的画面。这一步不计入 `episode_length_buf`，回合仍从第 0 步开始，时限仍是 `max_episode_steps`。
 - `Observation.image`：RGB，`uint8`，形状 `(image_height, image_width, 3)`（开启 `use_wrist_camera` 时为 `(image_height, 2 * image_width, 3)`）。Isaac 按 `calibration/camera.json` 渲染的图像在 `_policy_image` / `_crop` / `_resize`（行 388–445）中先做主点裁剪，再用最近邻索引取样缩放到目标分辨率。
 - `Observation.proprio`：21 维（`include_ee_in_proprio=false` 时 18 维），依次是 6 维关节位置、6 维关节速度、6 维上一步动作（均为电机单位）和 3 维末端位置（`src/starter/interfaces/observation.py:79-100`）。**策略输入中不含任何物体或放置区真值。**
 - `action`：6 维**绝对关节位置目标**，LeRobot 电机单位（前五维 `[-100, 100]`，夹爪 `[0, 100]`），与 §5.1 机械臂标定后的真机范围和 `isaaclab2lerobot.py` 的转换结果一致。适配器先裁剪到合法范围，再用 `motor_to_radians`（`src/starter/interfaces/action.py:164-167`）换算为 Isaac 关节弧度。策略不能直接输出弧度。
